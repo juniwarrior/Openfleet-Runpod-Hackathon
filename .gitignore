@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Local environments and secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+!.env.runpod.example
+!**/.env.runpod.example
+
+# Runtime data and user uploads
+data/
+
+# RunPod Flash generated build/deploy artifacts
+**/.flash/
+
+# Local OS/editor noise
+.DS_Store
+.idea/
+.vscode/

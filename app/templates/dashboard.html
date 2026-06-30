@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RunPod Enterprise AI Gateway</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">RP</span>
+        <div>
+          <strong>RunPod Gateway</strong>
+          <small>Open model governance</small>
+        </div>
+      </div>
+      <nav>
+        <a href="#overview">Overview</a>
+        <a href="#employees">Employees</a>
+        <a href="#models">Models</a>
+        <a href="#data">Data Access</a>
+        <a href="#tools">Tools</a>
+        <a href="#litellm">LiteLLM</a>
+        <a href="#fine-tuning-data">Fine-tuning Data</a>
+        <a href="#fine-tuning">Fine-tuning</a>
+      </nav>
+      <div class="status-pill {{ 'ok' if runpod_key_present else 'warn' }}">
+        {{ 'RunPod key ready' if runpod_key_present else 'Demo mode' }}
+      </div>
+    </aside>
+
+    <main>
+      <section id="overview" class="hero">
+        <div>
+          <p class="eyebrow">Owner control plane</p>
+          <h1>Govern open-source AI access for every employee.</h1>
+          <p class="subhead">Assign RunPod-hosted models, budgets, data scopes, and auditability from one Python gateway.</p>
+        </div>
+        <div class="hero-actions">
+          <button data-probe-runpod>Probe RunPod</button>
+          <button data-open-chat>Test Chat</button>
+        </div>
+      </section>
+
+      <section class="metric-grid">
+        <div class="metric">
+          <span>Employees</span>
+          <strong>{{ state.metrics.employee_count }}</strong>
+        </div>
+        <div class="metric">
+          <span>Models</span>
+          <strong>{{ state.metrics.model_count }}</strong>
+        </div>
+        <div class="metric">
+          <span>Budget</span>
+          <strong>${{ '%.0f' | format(state.metrics.monthly_budget_usd) }}</strong>
+        </div>
+        <div class="metric">
+          <span>Used tokens</span>
+          <strong>{{ state.metrics.used_tokens }}</strong>
+        </div>
+        <div class="metric">
+          <span>Tools</span>
+          <strong>{{ state.metrics.tool_count }}</strong>
+        </div>
+      </section>
+
+      <section id="employees" class="panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Governance</p>
+            <h2>Employee Policies</h2>
+          </div>
+          <button data-show-employee-form>New Employee</button>
+        </div>
+        <div class="employee-grid">
+          {% for employee in state.employees %}
+          <article class="employee-card" data-employee-card data-employee-id="{{ employee.id }}" tabindex="0" role="button" aria-label="Open observability for {{ employee.name }}">
+            <header>
+              <div>
+                <h3>{{ employee.name }}</h3>
+                <p>{{ employee.department }} · {{ employee.role }}</p>
+              </div>
+              <span class="badge {{ 'ok' if employee.active else 'off' }}">{{ 'active' if employee.active else 'off' }}</span>
+            </header>
+            <div class="progress-row">
+              <span>Budget</span>
+              <strong>${{ '%.2f' | format(employee.used_usd) }} / ${{ '%.0f' | format(employee.monthly_budget_usd) }}</strong>
+            </div>
+            <div class="bar"><span style="width: {{ [100, (employee.used_usd / employee.monthly_budget_usd * 100) if employee.monthly_budget_usd else 0] | min }}%"></span></div>
+            <div class="progress-row">
+              <span>Tokens</span>
+              <strong>{{ employee.used_tokens }} / {{ employee.monthly_token_limit }}</strong>
+            </div>
+            <div class="access-summary">
+              <p class="mini-label">Agent models</p>
+              <div class="chips">
+                {% for model in employee.models %}<span>{{ model }}</span>{% else %}<span>none</span>{% endfor %}
+              </div>
+              <p class="mini-label">Data permissions</p>
+              <div class="chips muted">
+                {% for source in employee.data_sources %}<span>{{ source }}</span>{% else %}<span>none</span>{% endfor %}
+              </div>
+              <p class="mini-label">Agent internet tools</p>
+              <div class="chips tools">
+                {% for tool in employee.tools %}<span>{{ tool }}</span>{% else %}<span>no web tools</span>{% endfor %}
+              </div>
+            </div>
+            <code>{{ employee.api_key }}</code>
+            <small class="card-action">Open observability</small>
+          </article>
+          {% endfor %}
+        </div>
+
+      </section>
+
+      <section id="models" class="panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">RunPod routes</p>
+            <h2>Model Catalog</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Served name</th>
+                <th>Endpoint env</th>
+                <th>Context</th>
+                <th>Cost / 1M</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for model in state.models %}
+              <tr>
+                <td><strong>{{ model.label }}</strong><small>{{ model.id }} · {{ model.speed }}</small></td>
+                <td>{{ model.served_model }}</td>
+                <td><code>{{ model.endpoint_env }}</code></td>
+                <td>{{ model.context_window }}</td>
+                <td>${{ model.input_cost_per_million }} in / ${{ model.output_cost_per_million }} out</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="data" class="panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Data boundaries</p>
+            <h2>Databases, Docs, and Skills</h2>
+          </div>
+        </div>
+        <div class="source-grid">
+          {% for source in state.data_sources %}
+          <article data-source-card data-source-id="{{ source.id }}" tabindex="0" role="button" aria-label="Open assets for {{ source.name }}">
+            <span class="badge">{{ source.kind }}</span>
+            <h3>{{ source.name }}</h3>
+            <p>{{ source.description }}</p>
+            <small>{{ source.owner_department }} · {{ source.risk_level }}</small>
+            <small class="card-action">{{ source.assets | length }} assets · Open library</small>
+          </article>
+          {% endfor %}
+        </div>
+        <div class="data-subsection">
+          <h3>Generated JSONL Datasets</h3>
+          <div class="source-grid">
+            {% for dataset in state.fine_tune_datasets %}
+            <article data-dataset-card data-dataset-id="{{ dataset.id }}" tabindex="0" role="button" aria-label="Open JSONL dataset {{ dataset.name }}">
+              <span class="badge ok">{{ dataset.builder_model }}</span>
+              <h3>{{ dataset.name }}</h3>
+              <p>{{ dataset.example_count }} JSONL examples ready for fine-tuning.</p>
+              <small>{{ dataset.id }}</small>
+              <small class="card-action">Open JSONL preview</small>
+            </article>
+            {% else %}
+            <article>
+              <span class="badge">jsonl</span>
+              <h3>No generated datasets yet</h3>
+              <p>Use Fine-tuning Data to build JSONL from files, databases, and conversations.</p>
+            </article>
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+
+      <section id="tools" class="panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Agent capabilities</p>
+            <h2>Tools</h2>
+            <p class="body-copy">Tools are assigned per employee. When that employee agent receives a task, the gateway allows only the tools checked in that employee policy.</p>
+          </div>
+          <div class="status-pill {{ 'ok' if bright_data_key_present else 'warn' }}">
+            {{ 'Tool keys ready' if bright_data_key_present else 'Tool demo mode' }}
+          </div>
+        </div>
+
+        <div class="tool-grid">
+          {% for tool in state.tools %}
+          <article class="tool-card">
+            <span class="badge">{{ tool.provider }}</span>
+            <h3>{{ tool.name }}</h3>
+            <p>{{ tool.description }}</p>
+            <small>{{ tool.kind }} · {{ tool.risk_level }}</small>
+          </article>
+          {% endfor %}
+        </div>
+
+        <div class="pipeline-card">
+          <h3>How agents use tools</h3>
+          <ol>
+            <li>The owner checks tools inside the employee policy.</li>
+            <li>The employee agent receives a task that needs web access or search.</li>
+            <li>The gateway checks that employee API key against assigned tools.</li>
+            <li>Allowed tool runs are saved to audit and employee observability.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="litellm" class="panel litellm-panel collapsible collapsed" data-litellm-panel>
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Optional routing layer</p>
+            <h2>LiteLLM Proxy</h2>
+          </div>
+        </div>
+
+        <div class="litellm-explainer">
+          <article>
+            <span>1</span>
+            <h3>Employees call the gateway</h3>
+            <p>The owner still controls employees, budgets, models, data access, and audit logs here.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>The gateway approves or blocks</h3>
+            <p>If the request is allowed, it can be routed to a model backend through LiteLLM.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>LiteLLM routes the model</h3>
+            <p>LiteLLM maps names like <code>deepseek-v4-flash</code> to the real RunPod endpoint URL.</p>
+          </article>
+        </div>
+
+        <details class="config-details">
+          <summary>Show generated proxy config</summary>
+          <pre>{{ litellm_config }}</pre>
+        </details>
+      </section>
+
+      <section id="fine-tuning-data" class="panel fine-tune-data-panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Training data factory</p>
+            <h2>Fine-tuning Data</h2>
+            <p class="body-copy">Upload PDFs or Excel files, add employee conversations, and build JSONL that is ready for governed fine-tuning.</p>
+          </div>
+        </div>
+
+        <div class="fine-tune-data-grid">
+          <form data-ft-data-upload-form>
+            <h3>Upload Sources</h3>
+            <label>Type
+              <select name="asset_type">
+                <option value="pdf">PDF</option>
+                <option value="excel">Excel</option>
+                <option value="csv">CSV</option>
+                <option value="document">Document</option>
+              </select>
+            </label>
+            <label>File<input name="file" type="file" accept=".pdf,.xlsx,.xls,.csv,.docx,.txt" required></label>
+            <button>Upload source</button>
+          </form>
+
+          <form data-ft-dataset-form>
+            <h3>Build JSONL</h3>
+            <label>Dataset name<input name="name" value="Finance JSONL Pack"></label>
+            <label>Builder model
+              <select name="builder_model">
+                <option value="gpt-5.5">GPT 5.5</option>
+                <option value="gpt-5.4-pro">GPT 5.4 Pro</option>
+              </select>
+            </label>
+            <fieldset>
+              <legend>Files</legend>
+              {% for file in state.fine_tune_data_files %}
+              <label class="toggle"><input name="file_ids" type="checkbox" value="{{ file.id }}"> {{ file.file_name }}</label>
+              {% else %}
+              <p class="field-help">Upload a PDF, Excel, CSV, or document first.</p>
+              {% endfor %}
+            </fieldset>
+            <fieldset>
+              <legend>Data Access sources</legend>
+              {% for source in state.data_sources %}
+              <label class="toggle"><input name="data_source_ids" type="checkbox" value="{{ source.id }}"> {{ source.name }}</label>
+              {% endfor %}
+            </fieldset>
+            <fieldset>
+              <legend>Employee conversations</legend>
+              {% for employee in state.employees %}
+              <label class="toggle"><input name="employee_ids" type="checkbox" value="{{ employee.id }}"> {{ employee.name }}</label>
+              {% endfor %}
+            </fieldset>
+            <label>Max examples<input name="max_examples" type="number" value="20" min="1" max="100"></label>
+            <button>Generate JSONL</button>
+          </form>
+        </div>
+
+        <div class="dataset-grid">
+          <section>
+            <h3>Generated JSONL Datasets</h3>
+            <div class="dataset-list">
+              {% for dataset in state.fine_tune_datasets %}
+              <article>
+                <span class="badge ok">{{ dataset.builder_model }}</span>
+                <h4>{{ dataset.name }}</h4>
+                <code>{{ dataset.id }}</code>
+                <small>{{ dataset.example_count }} examples · {{ dataset.file_path }}</small>
+                <pre>{{ dataset.preview }}</pre>
+              </article>
+              {% else %}
+              <p class="body-copy">No JSONL datasets generated yet.</p>
+              {% endfor %}
+            </div>
+          </section>
+
+          <section>
+            <h3>Uploaded Sources</h3>
+            <div class="asset-list compact-list">
+              {% for file in state.fine_tune_data_files %}
+              <div>
+                <span class="asset-type">{{ file.asset_type }}</span>
+                <section>
+                  <strong>{{ file.file_name }}</strong>
+                  <small>{{ file.file_size }} bytes · {{ file.created_at }}</small>
+                </section>
+              </div>
+              {% else %}
+              <p class="body-copy">No fine-tuning sources uploaded yet.</p>
+              {% endfor %}
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="fine-tuning" class="panel fine-tune-panel collapsible collapsed">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Governed training</p>
+            <h2>Fine-tuning</h2>
+            <p class="body-copy">Create a training job, finish it, and the resulting model appears in the catalog for employee assignment.</p>
+          </div>
+        </div>
+        <form id="finetune-form" class="finetune-inline" data-finetune-form>
+          <label>Name<input name="name" value="Finance assistant LoRA"></label>
+          <label>Owner
+            <select name="owner_employee_id">
+              {% for employee in state.employees %}
+              <option value="{{ employee.id }}">{{ employee.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Base model
+            <select name="base_model_id">
+              {% for model in state.models %}
+              <option value="{{ model.id }}">{{ model.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Optimize
+            <select name="optimization_method">
+              <option value="qlora">QLoRA</option>
+              <option value="lora">LoRA</option>
+              <option value="full-finetune">Full fine-tune</option>
+            </select>
+          </label>
+          <label>Budget USD<input name="budget_usd" type="number" value="25"></label>
+          <button>Create training job</button>
+        </form>
+
+        <div class="training-source-picker">
+          <fieldset>
+            <legend>Generated JSONL datasets</legend>
+            {% for dataset in state.fine_tune_datasets %}
+            <label class="toggle"><input form="finetune-form" name="dataset_ids" type="checkbox" value="{{ dataset.id }}" {% if loop.first %}checked{% endif %}> {{ dataset.name }} · {{ dataset.example_count }} examples</label>
+            {% else %}
+            <p class="field-help">Generate JSONL in Fine-tuning Data first, or use raw data sources below.</p>
+            {% endfor %}
+          </fieldset>
+          <fieldset>
+            <legend>Data Access sources</legend>
+            {% for source in state.data_sources %}
+            <label class="toggle"><input form="finetune-form" name="dataset_ids" type="checkbox" value="{{ source.id }}"> {{ source.name }}</label>
+            {% endfor %}
+          </fieldset>
+        </div>
+
+        <div class="fine-tune-list">
+          {% for job in state.fine_tunes %}
+          <article>
+            <div>
+              <span class="badge {{ 'ok' if job.status == 'completed' else '' }}">{{ job.status }}</span>
+              <h3>{{ job.name }}</h3>
+              <p>{{ job.base_model_id }} · {{ job.dataset_ids }} · ${{ '%.0f' | format(job.budget_usd) }}</p>
+              {% if job.result_model_id %}
+              <code>{{ job.result_model_id }}</code>
+              {% else %}
+              <small>Finish training to register this as a governed model.</small>
+              {% endif %}
+            </div>
+            {% if job.status != 'completed' %}
+            <button type="button" data-complete-finetune data-job-id="{{ job.id }}">Finish training</button>
+            {% endif %}
+          </article>
+          {% else %}
+          <p class="body-copy">No fine-tuning jobs yet.</p>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Audit</p>
+            <h2>Recent Decisions</h2>
+          </div>
+        </div>
+        <div class="audit-list">
+          {% for log in state.audit_logs %}
+          <div>
+            <span>{{ log.created_at }}</span>
+            <strong>{{ log.decision }}</strong>
+            <p>{{ log.action }} · {{ log.model_id or 'system' }} · {{ log.detail }}</p>
+          </div>
+          {% else %}
+          <p class="body-copy">No audit decisions yet.</p>
+          {% endfor %}
+        </div>
+      </section>
+    </main>
+
+    <dialog data-chat-dialog>
+      <form method="dialog" class="dialog-card">
+        <header>
+          <h2>Governed Chat Test</h2>
+          <button value="close">Close</button>
+        </header>
+        <label>Employee key<input data-chat-key value="emp_finance_key"></label>
+        <label>Model<input data-chat-model value="deepseek-v4-flash"></label>
+        <label>Data source<input data-chat-source value="finance-postgres"></label>
+        <label>Prompt<textarea data-chat-prompt>Summarize the finance risks for next quarter.</textarea></label>
+        <button type="button" data-send-chat>Send</button>
+        <pre data-chat-output></pre>
+      </form>
+    </dialog>
+
+    <dialog data-employee-dialog>
+      <form method="dialog" class="dialog-card" data-employee-form>
+        <header>
+          <h2>New Employee</h2>
+          <button value="close">Close</button>
+        </header>
+        <label>Name<input name="name" value="Sam Analyst"></label>
+        <label>Email<input name="email" value="sam.analyst@acme.test"></label>
+        <label>Department<input name="department" value="Finance"></label>
+        <label>Budget USD<input name="monthly_budget_usd" type="number" value="50"></label>
+        <label>Token limit<input name="monthly_token_limit" type="number" value="200000"></label>
+        <fieldset>
+          <legend>Assign models</legend>
+          {% for model in state.models %}
+          <label class="toggle"><input name="model_ids" type="checkbox" value="{{ model.id }}"> {{ model.label }}</label>
+          {% endfor %}
+        </fieldset>
+        <fieldset>
+          <legend>Assign databases, documents, and skills</legend>
+          {% for source in state.data_sources %}
+          <label class="toggle"><input name="data_source_ids" type="checkbox" value="{{ source.id }}"> {{ source.name }}</label>
+          {% endfor %}
+        </fieldset>
+        <fieldset>
+          <legend>Agent internet tools</legend>
+          <p class="field-help">Checking these boxes gives this employee agent endpoint permission to call Bright Data for web scraping and search.</p>
+          {% for tool in state.tools %}
+          <label class="toggle"><input name="tool_ids" type="checkbox" value="{{ tool.id }}"> {{ tool.name }}</label>
+          {% endfor %}
+        </fieldset>
+        <button type="submit">Create</button>
+      </form>
+    </dialog>
+
+    <dialog data-observability-dialog class="wide-dialog">
+      <div class="dialog-card observability-detail">
+        <header>
+          <div>
+            <p class="eyebrow">Employee observability</p>
+            <h2 data-obs-name>Employee</h2>
+            <p data-obs-meta class="body-copy"></p>
+          </div>
+          <button type="button" data-close-observability>Close</button>
+        </header>
+
+        <section class="obs-metrics">
+          <div class="metric compact">
+            <span>Budget used</span>
+            <strong data-obs-budget>$0.00</strong>
+          </div>
+          <div class="metric compact">
+            <span>Tokens used</span>
+            <strong data-obs-tokens>0</strong>
+          </div>
+          <div class="metric compact">
+            <span>Allowed</span>
+            <strong data-obs-allowed>0</strong>
+          </div>
+          <div class="metric compact">
+            <span>Blocked</span>
+            <strong data-obs-blocked>0</strong>
+          </div>
+        </section>
+
+        <section class="obs-grid">
+          <div>
+            <h3>Hourly Usage</h3>
+            <div class="usage-chart" data-obs-chart></div>
+          </div>
+          <div>
+            <h3>Assigned Access</h3>
+            <p class="mini-label">Models</p>
+            <div class="chips" data-obs-models></div>
+            <p class="mini-label">Databases, documents, and skills</p>
+            <div class="chips muted" data-obs-sources></div>
+            <p class="mini-label">Agent internet tools</p>
+            <div class="chips tools" data-obs-tools></div>
+          </div>
+        </section>
+
+        <section>
+          <h3>Bright Data Runs</h3>
+          <div class="bright-run-list" data-obs-bright-runs></div>
+        </section>
+
+        <section>
+          <h3>Recent Activity</h3>
+          <div class="activity-table" data-obs-activity></div>
+        </section>
+
+        <form class="employee-policy-form" data-employee-policy-form>
+          <div>
+            <p class="eyebrow">Owner edit</p>
+            <h3>Edit This Employee</h3>
+          </div>
+          <input type="hidden" name="employee_id" data-policy-employee-id>
+          <label>Monthly budget USD<input name="monthly_budget_usd" type="number" data-policy-budget></label>
+          <label>Monthly token limit<input name="monthly_token_limit" type="number" data-policy-token-limit></label>
+          <label class="toggle"><input name="active" type="checkbox" data-policy-active> Active</label>
+          <fieldset>
+            <legend>Models</legend>
+            {% for model in state.models %}
+            <label class="toggle"><input name="model_ids" type="checkbox" value="{{ model.id }}" data-policy-model> {{ model.label }}</label>
+            {% endfor %}
+          </fieldset>
+          <fieldset>
+            <legend>Databases, documents, and skills</legend>
+            {% for source in state.data_sources %}
+            <label class="toggle"><input name="data_source_ids" type="checkbox" value="{{ source.id }}" data-policy-source> {{ source.name }}</label>
+            {% endfor %}
+          </fieldset>
+          <fieldset>
+            <legend>Agent internet tools</legend>
+            <p class="field-help">Selected tools are available to this employee agent endpoint. Unselected tools are blocked even if the employee has a valid API key.</p>
+            {% for tool in state.tools %}
+            <label class="toggle"><input name="tool_ids" type="checkbox" value="{{ tool.id }}" data-policy-tool> {{ tool.name }}</label>
+            {% endfor %}
+          </fieldset>
+          <button>Save employee policy</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog data-source-dialog class="wide-dialog">
+      <div class="dialog-card source-detail">
+        <header>
+          <div>
+            <p class="eyebrow">Data source library</p>
+            <h2 data-source-name>Data source</h2>
+            <p data-source-meta class="body-copy"></p>
+          </div>
+          <button type="button" data-close-source>Close</button>
+        </header>
+
+        <section class="source-detail-grid">
+          <div>
+            <h3>Assets</h3>
+            <div class="asset-list" data-source-assets></div>
+          </div>
+          <form data-source-upload-form>
+            <h3>Upload</h3>
+            <input type="hidden" name="data_source_id" data-upload-source-id>
+            <label>Type
+              <select name="asset_type">
+                <option value="pdf">PDF</option>
+                <option value="excel">Excel</option>
+                <option value="sql">SQL</option>
+                <option value="database">Database</option>
+                <option value="vector">Vector index</option>
+                <option value="document">Document</option>
+                <option value="csv">CSV</option>
+              </select>
+            </label>
+            <label>File<input name="file" type="file" required></label>
+            <button>Upload asset</button>
+            <p class="body-copy">Uploaded assets become available for owner governance assignment and employee access checks.</p>
+          </form>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog data-dataset-dialog class="wide-dialog">
+      <div class="dialog-card source-detail">
+        <header>
+          <div>
+            <p class="eyebrow">Generated JSONL</p>
+            <h2 data-dataset-name>Dataset</h2>
+            <p data-dataset-meta class="body-copy"></p>
+          </div>
+          <button type="button" data-close-dataset>Close</button>
+        </header>
+        <pre data-dataset-preview></pre>
+      </div>
+    </dialog>
+
+    <script id="gateway-state" type="application/json">{{ state | tojson }}</script>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
